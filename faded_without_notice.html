@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Faded Without Notice — Customer Churn Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Special+Elite&family=Playfair+Display:ital,wght@0,400;0,700;1,400;1,700&family=IM+Fell+English:ital@0;1&family=Courier+Prime:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet"/>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<style>
+  :root {
+    --bg: #0d0f14; --surface: #14171f; --surface2: #1c2030;
+    --border: #638140; --accent: #f2d753; --accent2: #d8aa3c;
+    --accent3: #233d81; --text: #fbe59d; --muted: #3969b3;
+    --pass: #ebc311; --fail: #3969b3;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: 'Courier Prime', monospace; font-size: 13px; min-height: 100vh; overflow-x: hidden; }
+  body::before {
+    content: ''; position: fixed; inset: 0; z-index: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 512 512' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='grain'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23grain)' opacity='0.07'/%3E%3C/svg%3E");
+    background-size: 256px 256px; pointer-events: none; opacity: .8;
+  }
+  body::after {
+    content: ''; position: fixed; inset: 0; z-index: 1;
+    background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.03) 2px, rgba(0,0,0,0.03) 4px);
+    pointer-events: none;
+  }
+  .vignette { position: fixed; inset: 0; z-index: 2; background: radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.6) 100%); pointer-events: none; }
+
+  /* LOADING */
+  #loadingScreen {
+    position: fixed; inset: 0; z-index: 200; background: var(--bg);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+  }
+  .ld-title { font-family: 'Playfair Display', serif; font-size: 30px; font-weight: 700; font-style: italic; color: var(--accent); }
+  .ld-sub { font-family: 'Special Elite', cursive; font-size: 9px; letter-spacing: 4px; text-transform: uppercase; color: var(--muted); }
+  .ld-file { font-family: 'Courier Prime', monospace; font-size: 11px; color: var(--accent2); opacity: .8; }
+  .ld-bar-wrap { width: 280px; height: 2px; background: rgba(99,129,64,.2); border-radius: 1px; overflow: hidden; }
+  .ld-bar { height: 100%; background: linear-gradient(90deg, var(--accent2), var(--accent)); width: 0%; animation: ldprog 2s ease-out forwards; }
+  @keyframes ldprog { 0%{width:0%} 70%{width:75%} 100%{width:100%} }
+  .ld-msg { font-family: 'IM Fell English', serif; font-size: 12px; font-style: italic; color: var(--muted); animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{opacity:.3} 50%{opacity:1} }
+  #uploadPrompt { display: none; flex-direction: column; align-items: center; gap: 14px; margin-top: 8px; }
+  .upload-zone {
+    border: 1px dashed var(--border); border-radius: 2px; padding: 28px 48px;
+    text-align: center; cursor: pointer; transition: border-color .2s;
+  }
+  .upload-zone:hover { border-color: var(--accent); }
+  .upload-zone input { display: none; }
+  .upload-label { font-family: 'IM Fell English', serif; font-size: 13px; font-style: italic; color: var(--muted); line-height: 1.6; }
+  .upload-hint { font-family: 'Special Elite', cursive; font-size: 9px; letter-spacing: 2px; text-transform: uppercase; color: rgba(57,105,179,.5); margin-top: 8px; }
+  .upload-btn { background: none; border: 1px solid var(--border); color: var(--accent); font-family: 'Special Elite', cursive; font-size: 10px; letter-spacing: 2px; text-transform: uppercase; padding: 8px 20px; cursor: pointer; transition: all .2s; }
+  .upload-btn:hover { border-color: var(--accent); background: rgba(242,215,83,.05); }
+
+  /* HEADER */
+  header { position: relative; z-index: 10; padding: 32px 48px 24px; border-bottom: 1px solid var(--border); background: linear-gradient(180deg, rgba(242,215,83,.05) 0%, transparent 100%); text-align: center; }
+  .masthead-rule { width: 100%; height: 1px; background: linear-gradient(90deg, transparent, var(--border), var(--accent2), var(--border), transparent); margin: 10px 0; }
+  .masthead-rule.thin { opacity: .4; margin: 4px 0; }
+  .logo-eyebrow { font-family: 'Special Elite', cursive; font-size: 9px; letter-spacing: 5px; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+  .logo-mark { font-family: 'Playfair Display', serif; font-size: 42px; font-weight: 700; font-style: italic; color: var(--accent); letter-spacing: -1px; line-height: 1; text-shadow: 0 2px 20px rgba(242,215,83,0.2); display: block; }
+  .logo-sub { font-family: 'Special Elite', cursive; font-size: 9px; color: var(--muted); letter-spacing: 6px; text-transform: uppercase; display: block; margin-top: 4px; }
+  .header-meta { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+  .header-dateline { font-family: 'Special Elite', cursive; font-size: 9px; color: var(--muted); letter-spacing: 2px; text-transform: uppercase; }
+  .header-issue { font-family: 'IM Fell English', serif; font-size: 11px; color: var(--accent2); font-style: italic; }
+
+  /* NAV */
+  nav { position: relative; z-index: 10; display: flex; justify-content: center; padding: 0 48px; border-bottom: 1px solid var(--border); background: var(--surface); border-top: 1px solid rgba(99,129,64,0.3); }
+  nav button { background: none; border: none; color: var(--muted); cursor: pointer; font-family: 'Special Elite', cursive; font-size: 10px; letter-spacing: 3px; text-transform: uppercase; padding: 14px 22px; position: relative; transition: color .3s; }
+  nav button:hover { color: var(--text); }
+  nav button.active { color: var(--accent); }
+  nav button.active::after { content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 2px; background: linear-gradient(90deg, transparent, var(--accent), transparent); }
+
+  /* MAIN */
+  main { position: relative; z-index: 5; padding: 40px 48px; max-width: 1400px; margin: 0 auto; }
+  .section { display: none; }
+  .section.active { display: block; }
+
+  .section-title { font-family: 'Playfair Display', serif; font-size: 11px; font-weight: 700; letter-spacing: 4px; text-transform: uppercase; color: var(--muted); margin-bottom: 20px; display: flex; align-items: center; gap: 14px; }
+  .section-title::before { content: '§'; color: var(--accent2); font-style: italic; }
+  .section-title::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, var(--border), transparent); }
+
+  /* CARDS */
+  .summary-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 40px; }
+  .summary-card { background: var(--surface); border: 1px solid var(--border); border-radius: 2px; padding: 20px 24px; position: relative; overflow: hidden; transition: border-color .3s; }
+  .summary-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; }
+  .summary-card:nth-child(1)::before { background: var(--accent); }
+  .summary-card:nth-child(2)::before { background: var(--accent2); }
+  .summary-card:nth-child(3)::before { background: var(--accent3); }
+  .summary-card:nth-child(4)::before { background: #5a6fa3; }
+  .summary-card:hover { border-color: #8aad60; }
+  .card-label { font-family: 'Special Elite', cursive; font-size: 9px; color: var(--muted); letter-spacing: 3px; text-transform: uppercase; margin-bottom: 12px; }
+  .card-value { font-family: 'Playfair Display', serif; font-size: 34px; font-weight: 700; line-height: 1; }
+  .card-sub { font-family: 'IM Fell English', serif; font-size: 11px; color: var(--muted); margin-top: 6px; font-style: italic; }
+
+  /* FILTER BAR */
+  .filter-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 20px; flex-wrap: wrap; }
+  .filter-bar input, .filter-bar select { background: var(--surface); border: 1px solid var(--border); color: var(--text); font-family: 'Courier Prime', monospace; font-size: 11px; padding: 7px 10px; border-radius: 1px; outline: none; transition: border-color .2s; appearance: none; }
+  .filter-bar input:focus, .filter-bar select:focus { border-color: var(--accent); }
+  .filter-bar input { width: 160px; }
+  .filter-sep { width: 1px; height: 24px; background: var(--border); opacity: .4; margin: 0 2px; }
+  .filter-label { font-family: 'Special Elite', cursive; font-size: 9px; color: var(--muted); letter-spacing: 2px; text-transform: uppercase; white-space: nowrap; }
+  .btn { background: none; border: 1px solid var(--border); color: var(--muted); font-family: 'Special Elite', cursive; font-size: 10px; letter-spacing: 2px; text-transform: uppercase; padding: 7px 14px; border-radius: 1px; cursor: pointer; transition: all .2s; }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* TABLE */
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 2px; background: var(--surface); max-height: 560px; overflow-y: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  thead tr { background: var(--surface2); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 2; }
+  th { padding: 11px 14px; text-align: left; font-family: 'Special Elite', cursive; font-size: 9px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); cursor: pointer; user-select: none; white-space: nowrap; transition: color .2s; }
+  th:hover { color: var(--accent); }
+  td { padding: 8px 14px; border-bottom: 1px solid rgba(99,129,64,.1); font-size: 11px; white-space: nowrap; font-family: 'Courier Prime', monospace; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: rgba(242,215,83,.02); }
+  .badge { display: inline-block; padding: 2px 9px; border-radius: 1px; font-family: 'Special Elite', cursive; font-size: 9px; letter-spacing: 2px; text-transform: uppercase; }
+  .badge-churned  { background: rgba(57,105,179,.15); color: var(--fail); border: 1px solid rgba(57,105,179,.3); }
+  .badge-retained { background: rgba(235,195,17,.1);  color: var(--pass); border: 1px solid rgba(235,195,17,.25); }
+  .spend-bar-wrap { display: flex; align-items: center; gap: 7px; }
+  .spend-bar { width: 46px; height: 3px; background: rgba(99,129,64,.2); border-radius: 1px; overflow: hidden; }
+  .spend-bar-fill { height: 100%; background: linear-gradient(90deg, var(--accent2), var(--accent)); }
+
+  /* CHART */
+  .chart-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; margin-bottom: 20px; }
+  .chart-card { background: var(--surface); border: 1px solid var(--border); border-radius: 2px; padding: 24px; position: relative; }
+  .chart-card::before { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at top right, rgba(242,215,83,.02), transparent 60%); pointer-events: none; }
+  .chart-title { font-family: 'Playfair Display', serif; font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); margin-bottom: 20px; font-style: italic; }
+
+  /* STATS */
+  .stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-bottom: 20px; }
+  .stat-block { background: var(--surface); border: 1px solid var(--border); border-radius: 2px; padding: 24px; }
+  .stat-row { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 0; border-bottom: 1px solid rgba(99,129,64,.1); }
+  .stat-row:last-child { border-bottom: none; }
+  .stat-key { font-family: 'Special Elite', cursive; font-size: 10px; color: var(--muted); letter-spacing: 1px; }
+  .stat-val { font-family: 'Playfair Display', serif; font-size: 15px; font-weight: 700; color: var(--accent); }
+  .corr-bar-row { margin-bottom: 16px; }
+  .corr-label { display: flex; justify-content: space-between; font-size: 10px; margin-bottom: 5px; font-family: 'Special Elite', cursive; letter-spacing: 1px; }
+  .corr-label span:last-child { color: var(--accent); }
+  .corr-bar { height: 5px; background: rgba(99,129,64,.2); border-radius: 1px; overflow: hidden; }
+  .corr-fill { height: 100%; background: linear-gradient(90deg, var(--accent2), var(--accent)); }
+  .reg-formula { background: var(--surface2); border: 1px solid var(--border); border-left: 3px solid var(--accent); padding: 16px 20px; border-radius: 0 2px 2px 0; font-size: 14px; margin-bottom: 16px; font-style: italic; font-family: 'IM Fell English', serif; color: var(--accent); }
+  .pred-input-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .pred-input-row input { background: var(--surface); border: 1px solid var(--border); color: var(--text); font-family: 'Courier Prime', monospace; font-size: 12px; padding: 7px 12px; border-radius: 1px; outline: none; width: 140px; transition: border-color .2s; }
+  .pred-input-row input:focus { border-color: var(--accent); }
+  .pred-input-row label { font-family: 'Special Elite', cursive; font-size: 10px; color: var(--muted); letter-spacing: 1px; }
+  .pred-result { font-family: 'Playfair Display', serif; font-size: 22px; font-weight: 700; color: var(--accent2); }
+
+  /* INSIGHTS */
+  .insight-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .insight-card { background: var(--surface); border: 1px solid var(--border); border-radius: 2px; padding: 28px; position: relative; overflow: hidden; }
+  .insight-card::before { content: attr(data-num); position: absolute; right: 18px; top: 12px; font-family: 'Playfair Display', serif; font-size: 72px; font-weight: 700; font-style: italic; color: rgba(242,215,83,.04); line-height: 1; }
+  .insight-tag { display: inline-block; background: rgba(242,215,83,.08); border: 1px solid rgba(242,215,83,.18); color: var(--accent2); font-family: 'Special Elite', cursive; font-size: 8px; letter-spacing: 3px; text-transform: uppercase; padding: 3px 10px; border-radius: 1px; margin-bottom: 14px; }
+  .insight-title { font-family: 'Playfair Display', serif; font-size: 16px; font-weight: 700; margin-bottom: 10px; color: var(--text); }
+  .insight-body { font-family: 'IM Fell English', serif; font-size: 13px; line-height: 1.75; color: #a0a8c0; }
+  .insight-body strong { color: var(--accent2); font-style: italic; font-family: 'IM Fell English', serif; }
+  .record-count { margin-top: 10px; font-family: 'IM Fell English', serif; font-size: 11px; color: var(--muted); font-style: italic; }
+  .ornament { text-align: center; font-family: 'IM Fell English', serif; font-size: 14px; color: var(--border); letter-spacing: 6px; margin: 0 0 32px; }
+
+  @keyframes fadeUp { from{opacity:0;transform:translateY(14px)} to{opacity:1;transform:translateY(0)} }
+  .section.active > * { animation: fadeUp .4s ease both; }
+  .section.active > *:nth-child(2) { animation-delay:.06s }
+  .section.active > *:nth-child(3) { animation-delay:.12s }
+  .section.active > *:nth-child(4) { animation-delay:.18s }
+  .section.active > *:nth-child(5) { animation-delay:.24s }
+
+  @media(max-width:900px){
+    header,nav{padding-left:20px;padding-right:20px}
+    main{padding:24px 20px}
+    .summary-grid{grid-template-columns:1fr 1fr}
+    .chart-grid,.stats-grid,.insight-grid{grid-template-columns:1fr}
+    .logo-mark{font-size:28px}
+  }
+</style>
+</head>
+<body>
+<div class="vignette"></div>
+
+<!-- LOADING -->
+<div id="loadingScreen">
+  <div class="ld-title">Faded Without Notice</div>
+  <div class="ld-sub">Retrieving lost records…</div>
+  <div class="ld-file" id="ldFile">customer_churn.csv</div>
+  <div class="ld-bar-wrap"><div class="ld-bar"></div></div>
+  <div class="ld-msg" id="ldMsg">Leafing through the archives…</div>
+  <div id="uploadPrompt">
+    <div class="upload-zone" onclick="document.getElementById('csvFileInput').click()">
+      <input type="file" id="csvFileInput" accept=".csv" onchange="handleFileUpload(event)"/>
+      <div class="upload-label">The file was not found in its usual place.<br/>Provide it manually to proceed.</div>
+      <div class="upload-hint">customer_churn.csv · click to select</div>
+    </div>
+    <button class="upload-btn" onclick="document.getElementById('csvFileInput').click()">Open from Archive</button>
+  </div>
+</div>
+
+<header>
+  <div class="masthead-rule"></div>
+  <div class="logo-eyebrow">Customer Intelligence Report</div>
+  <span class="logo-mark">Faded Without Notice</span>
+  <span class="logo-sub">A Chronicle of Departures &amp; Retained Souls</span>
+  <div class="masthead-rule thin"></div>
+  <div class="header-meta">
+    <span class="header-dateline">Est. Vol. I · Issue No. 1</span>
+    <span class="header-issue">The ones who left without a word</span>
+    <span class="header-dateline" id="headerRecordCount">—</span>
+  </div>
+  <div class="masthead-rule"></div>
+</header>
+
+<nav>
+  <button class="active" onclick="showSection('explorer',this)">The Registry</button>
+  <button onclick="showSection('visualizations',this)">Illustrations</button>
+  <button onclick="showSection('analysis',this)">The Ledger</button>
+  <button onclick="showSection('insights',this)">Dispatches</button>
+</nav>
+
+<main>
+
+  <!-- SECTION 1: THE REGISTRY -->
+  <section id="explorer" class="section active">
+    <div class="ornament">— ✦ —</div>
+    <div class="summary-grid" id="summaryCards"></div>
+    <div class="section-title">Customer Records</div>
+
+    <div class="filter-bar">
+      <input type="text" id="searchInput" placeholder="Search ID or gender…" oninput="applyFilters()"/>
+
+      <div class="filter-sep"></div>
+      <span class="filter-label">Rows:</span>
+      <select id="rowLimit" onchange="applyFilters()">
+        <option value="50" selected>50 rows</option>
+        <option value="100">100 rows</option>
+        <option value="500">500 rows</option>
+        <option value="1000">1 000 rows</option>
+        <option value="999999999">All rows</option>
+      </select>
+
+      <span class="filter-label">Order:</span>
+      <select id="rowOrder" onchange="applyFilters()">
+        <option value="asc">Ascending</option>
+        <option value="desc">Descending</option>
+      </select>
+
+      <div class="filter-sep"></div>
+      <select id="subFilter" onchange="applyFilters()">
+        <option value="">All Subscriptions</option>
+        <option value="Basic">Basic</option>
+        <option value="Standard">Standard</option>
+        <option value="Premium">Premium</option>
+      </select>
+
+      <select id="statusFilter" onchange="applyFilters()">
+        <option value="">All Status</option>
+        <option value="1">Churned</option>
+        <option value="0">Retained</option>
+      </select>
+
+      <select id="contractFilter" onchange="applyFilters()">
+        <option value="">All Contracts</option>
+        <option value="Monthly">Monthly</option>
+        <option value="Quarterly">Quarterly</option>
+        <option value="Annual">Annual</option>
+      </select>
+
+      <div class="filter-sep"></div>
+      <select id="sortField" onchange="applyFilters()">
+        <option value="">Sort by…</option>
+        <option value="totalSpend">Total Spend</option>
+        <option value="tenure">Tenure</option>
+        <option value="age">Age</option>
+        <option value="supportCalls">Support Calls</option>
+        <option value="payDelay">Pay Delay</option>
+      </select>
+
+      <button class="btn" onclick="resetFilters()">Reset</button>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Customer ID</th><th>Age</th><th>Gender</th><th>Tenure (mo)</th>
+            <th>Usage Freq</th><th>Support Calls</th><th>Pay Delay</th>
+            <th>Subscription</th><th>Contract</th><th>Total Spend</th>
+            <th>Last Interact</th><th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+    <div class="record-count" id="recordCount"></div>
+  </section>
+
+  <!-- SECTION 2: ILLUSTRATIONS -->
+  <section id="visualizations" class="section">
+    <div class="ornament">— ✦ —</div>
+    <div class="section-title">Charts &amp; Illustrations</div>
+    <div class="chart-grid" style="margin-bottom:20px;">
+      <div class="chart-card">
+        <div class="chart-title">Top 10 by Total Spend — Bar Chart</div>
+        <div style="height:300px;"><canvas id="barChart"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">Churn by Subscription Type</div>
+        <div style="height:300px;display:flex;align-items:center;justify-content:center;">
+          <canvas id="doughnutChart" style="max-height:280px;"></canvas>
+        </div>
+      </div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">Tenure vs Total Spend — Scatter (Churned vs Retained)</div>
+      <div style="height:320px;"><canvas id="scatterChart"></canvas></div>
+    </div>
+  </section>
+
+  <!-- SECTION 3: THE LEDGER -->
+  <section id="analysis" class="section">
+    <div class="ornament">— ✦ —</div>
+    <div class="section-title">Descriptive Statistics</div>
+    <div class="stats-grid">
+      <div class="stat-block" id="spendStats"></div>
+      <div class="stat-block" id="tenureStats"></div>
+      <div class="stat-block" id="ageStats"></div>
+    </div>
+    <div class="section-title">Correlation Analysis</div>
+    <div class="chart-grid" style="grid-template-columns:1fr 1fr;margin-bottom:20px;">
+      <div class="stat-block">
+        <div class="chart-title" style="margin-bottom:20px;">Pearson Correlation with Churn</div>
+        <div id="corrBars"></div>
+      </div>
+      <div class="stat-block">
+        <div class="chart-title" style="margin-bottom:20px;">Correlation Heatmap</div>
+        <canvas id="heatmapChart" style="max-height:220px;"></canvas>
+      </div>
+    </div>
+    <div class="section-title">Linear Regression Model</div>
+    <div class="stat-block">
+      <div class="chart-title" style="margin-bottom:16px;">Predict Churn Risk from Tenure &amp; Support Calls</div>
+      <div class="reg-formula" id="regFormula"></div>
+      <div style="margin-bottom:20px;font-family:'Special Elite',cursive;font-size:10px;color:var(--muted);letter-spacing:1px;" id="r2val"></div>
+      <div class="pred-input-row">
+        <label>Tenure (months):</label>
+        <input type="number" id="predTenure" min="0" max="72" step="1" placeholder="e.g. 24" oninput="predict()"/>
+        <label>Support Calls:</label>
+        <input type="number" id="predCalls" min="0" max="15" step="1" placeholder="e.g. 4" oninput="predict()"/>
+        <span style="font-family:'IM Fell English',serif;font-size:12px;color:var(--muted);font-style:italic;">→ Churn Risk:</span>
+        <span class="pred-result" id="predResult">—</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 4: DISPATCHES -->
+  <section id="insights" class="section">
+    <div class="ornament">— ✦ —</div>
+    <div class="section-title">Dispatches from the Data</div>
+    <div class="insight-grid" id="insightGrid"></div>
+  </section>
+
+</main>
+
+<script>
+// ═══════════════════════════════════════════════════════
+// CONFIG — only the filename lives here
+// ═══════════════════════════════════════════════════════
+const CSV_FILENAME = 'customer_churn.csv';
+
+// ── STATE ───────────────────────────────────────────────
+let CUSTOMERS = [];
+let computed  = {};
+let charts    = {};
+let analysisBuilt = false;
+
+// ── MATH ────────────────────────────────────────────────
+const mean    = a => a.reduce((s,v)=>s+v,0)/a.length;
+const variance= a => { const m=mean(a); return mean(a.map(x=>(x-m)**2)); };
+const stdDev  = a => Math.sqrt(variance(a));
+const pearson = (x,y) => {
+  const mx=mean(x), my=mean(y);
+  const num=x.reduce((s,xi,i)=>s+(xi-mx)*(y[i]-my),0);
+  const den=Math.sqrt(x.reduce((s,xi)=>s+(xi-mx)**2,0)*y.reduce((s,yi)=>s+(yi-my)**2,0));
+  return den===0?0:num/den;
+};
+const linReg  = (x,y) => {
+  const mx=mean(x), my=mean(y);
+  const num=x.reduce((s,xi,i)=>s+(xi-mx)*(y[i]-my),0);
+  const den=x.reduce((s,xi)=>s+(xi-mx)**2,0);
+  const slope=den===0?0:num/den;
+  return {slope, intercept:my-slope*mx};
+};
+const r2score = (x,y,sl,b) => {
+  const my=mean(y);
+  const ss_res=y.reduce((s,yi,i)=>s+(yi-(sl*x[i]+b))**2,0);
+  const ss_tot=y.reduce((s,yi)=>s+(yi-my)**2,0);
+  return ss_tot===0?0:1-ss_res/ss_tot;
+};
+
+// ── CSV ─────────────────────────────────────────────────
+function parseRow(row) {
+  return {
+    id:           String(row['CustomerID']||'').replace(/\.0$/,''),
+    age:          parseFloat(row['Age'])             ||0,
+    gender:       (row['Gender']||'').trim(),
+    tenure:       parseFloat(row['Tenure'])          ||0,
+    usageFreq:    parseFloat(row['Usage Frequency']) ||0,
+    supportCalls: parseFloat(row['Support Calls'])   ||0,
+    payDelay:     parseFloat(row['Payment Delay'])   ||0,
+    subscription: (row['Subscription Type']||'').trim(),
+    contract:     (row['Contract Length']||'').trim(),
+    totalSpend:   parseFloat(row['Total Spend'])     ||0,
+    lastInteract: parseFloat(row['Last Interaction'])||0,
+    churn:        parseFloat(row['Churn'])           ||0,
+  };
+}
+
+function loadCSV(text) {
+  ldMsg('Parsing the ledger…');
+  const result = Papa.parse(text, { header:true, skipEmptyLines:true });
+  CUSTOMERS = result.data.map(parseRow).filter(c=>c.id&&!isNaN(c.age));
+  if (!CUSTOMERS.length) { ldMsg('No valid records found.'); return; }
+  ldMsg('Crunching the figures…');
+  setTimeout(()=>{ computeStats(); initDashboard(); }, 80);
+}
+
+function computeStats() {
+  const C = CUSTOMERS;
+  const churnVals    = C.map(c=>c.churn);
+  const tenures      = C.map(c=>c.tenure);
+  const spends       = C.map(c=>c.totalSpend);
+  const ages         = C.map(c=>c.age);
+  const supportCalls = C.map(c=>c.supportCalls);
+  const payDelays    = C.map(c=>c.payDelay);
+  const usageFreqs   = C.map(c=>c.usageFreq);
+
+  const churnedCount  = C.filter(c=>c.churn===1).length;
+  const retainedCount = C.length - churnedCount;
+  const churnRate     = (churnedCount/C.length*100).toFixed(1);
+  const topSpender    = C.reduce((a,b)=>a.totalSpend>b.totalSpend?a:b);
+
+  const corrTenure  = pearson(tenures,churnVals);
+  const corrSupport = pearson(supportCalls,churnVals);
+  const corrDelay   = pearson(payDelays,churnVals);
+  const corrUsage   = pearson(usageFreqs,churnVals);
+  const corrSpend   = pearson(spends,churnVals);
+
+  const regTenure  = linReg(tenures,churnVals);
+  const regSupport = linReg(supportCalls,churnVals);
+  const r2Ten      = r2score(tenures,churnVals,regTenure.slope,regTenure.intercept);
+
+  computed = {
+    churnVals, tenures, spends, ages, supportCalls, payDelays, usageFreqs,
+    churnedCount, retainedCount, churnRate, topSpender,
+    avgSpend: mean(spends).toFixed(2),
+    avgTenure: mean(tenures).toFixed(1),
+    corrTenure, corrSupport, corrDelay, corrUsage, corrSpend,
+    regTenure, regSupport, r2Ten,
+    total: C.length
+  };
+}
+
+function initDashboard() {
+  buildSummaryCards();
+  applyFilters();
+  buildInsights();
+  document.getElementById('headerRecordCount').textContent =
+    `${computed.total.toLocaleString()} Records · AY 2024–25`;
+  hideLoading();
+}
+
+// ── FETCH / UPLOAD ──────────────────────────────────────
+async function autoFetch() {
+  ldMsg('Searching the archives…');
+  try {
+    const resp = await fetch(CSV_FILENAME);
+    if (!resp.ok) throw new Error();
+    const text = await resp.text();
+    loadCSV(text);
+  } catch {
+    document.getElementById('uploadPrompt').style.display = 'flex';
+    ldMsg(`Cannot locate ${CSV_FILENAME}. Upload it below to continue.`);
+  }
+}
+
+function handleFileUpload(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  document.getElementById('uploadPrompt').style.display = 'none';
+  ldMsg('Reading your file…');
+  const reader = new FileReader();
+  reader.onload = ev => loadCSV(ev.target.result);
+  reader.readAsText(file);
+}
+
+function ldMsg(msg) { document.getElementById('ldMsg').textContent = msg; }
+function hideLoading() {
+  const el = document.getElementById('loadingScreen');
+  el.style.transition = 'opacity .5s';
+  el.style.opacity = '0';
+  setTimeout(()=>el.style.display='none', 500);
+}
+
+// ── SUMMARY CARDS ───────────────────────────────────────
+function buildSummaryCards() {
+  const { churnRate, churnedCount, retainedCount, avgSpend, avgTenure, topSpender, total } = computed;
+  document.getElementById('summaryCards').innerHTML = `
+    <div class="summary-card">
+      <div class="card-label">Churn Rate</div>
+      <div class="card-value" style="color:var(--fail)">${churnRate}<span style="font-size:18px">%</span></div>
+      <div class="card-sub">${churnedCount.toLocaleString()} departed · ${retainedCount.toLocaleString()} remain</div>
+    </div>
+    <div class="summary-card">
+      <div class="card-label">Avg Total Spend</div>
+      <div class="card-value" style="color:var(--accent);font-size:26px;padding-top:4px;">$${parseFloat(avgSpend).toFixed(0)}</div>
+      <div class="card-sub">across ${total.toLocaleString()} accounts</div>
+    </div>
+    <div class="summary-card">
+      <div class="card-label">Avg Tenure</div>
+      <div class="card-value" style="color:var(--accent2)">${avgTenure}</div>
+      <div class="card-sub">months of membership</div>
+    </div>
+    <div class="summary-card">
+      <div class="card-label">Top Spender</div>
+      <div class="card-value" style="color:#5a6fa3;font-size:18px;padding-top:6px;">${topSpender.id}</div>
+      <div class="card-sub">$${topSpender.totalSpend.toFixed(2)} · ${topSpender.churn===1?'Churned':'Retained'}</div>
+    </div>`;
+}
+
+// ── TABLE ───────────────────────────────────────────────
+function renderTable(visible, totalMatched) {
+  document.getElementById('recordCount').textContent =
+    `Showing ${visible.length.toLocaleString()} of ${totalMatched.toLocaleString()} matched · ${computed.total.toLocaleString()} total in registry`;
+  const tbody = document.getElementById('tableBody');
+  if (!visible.length) {
+    tbody.innerHTML = `<tr><td colspan="12" style="text-align:center;color:var(--muted);padding:40px;font-family:'IM Fell English',serif;font-style:italic;">No records match your inquiry.</td></tr>`;
+    return;
+  }
+  const maxSpend = Math.max(...computed.spends);
+  tbody.innerHTML = visible.map(c => {
+    const status = c.churn===1 ? 'Churned' : 'Retained';
+    const pct = (c.totalSpend/maxSpend*100).toFixed(0);
+    return `<tr>
+      <td style="color:var(--muted)">${c.id}</td>
+      <td>${c.age}</td>
+      <td>${c.gender}</td>
+      <td>${c.tenure}</td>
+      <td>${c.usageFreq}</td>
+      <td style="color:${c.supportCalls>=7?'var(--fail)':c.supportCalls<=2?'var(--pass)':'var(--text)'}">${c.supportCalls}</td>
+      <td style="color:${c.payDelay>=20?'var(--fail)':'var(--text)'}">${c.payDelay}</td>
+      <td>${c.subscription}</td>
+      <td>${c.contract}</td>
+      <td><div class="spend-bar-wrap">
+        <span style="width:58px">$${c.totalSpend.toFixed(0)}</span>
+        <div class="spend-bar"><div class="spend-bar-fill" style="width:${pct}%"></div></div>
+      </div></td>
+      <td>${c.lastInteract} days</td>
+      <td><span class="badge badge-${status.toLowerCase()}">${status}</span></td>
+    </tr>`;
+  }).join('');
+}
+
+function applyFilters() {
+  const search   = document.getElementById('searchInput').value.toLowerCase();
+  const sub      = document.getElementById('subFilter').value;
+  const status   = document.getElementById('statusFilter').value;
+  const contract = document.getElementById('contractFilter').value;
+  const sortF    = document.getElementById('sortField').value;
+  const order    = document.getElementById('rowOrder').value;
+  const limit    = parseInt(document.getElementById('rowLimit').value);
+
+  let data = CUSTOMERS.filter(c =>
+    (!search   || c.id.toLowerCase().includes(search) || c.gender.toLowerCase().includes(search)) &&
+    (!sub      || c.subscription === sub) &&
+    (!status   || String(c.churn) === status) &&
+    (!contract || c.contract === contract)
+  );
+
+  const totalMatched = data.length;
+
+  if (sortF) {
+    data.sort((a,b) => order==='asc' ? a[sortF]-b[sortF] : b[sortF]-a[sortF]);
+  } else {
+    if (order === 'desc') data = [...data].reverse();
+  }
+
+  renderTable(data.slice(0, limit), totalMatched);
+}
+
+function resetFilters() {
+  ['searchInput','subFilter','statusFilter','contractFilter','sortField'].forEach(id=>document.getElementById(id).value='');
+  document.getElementById('rowLimit').value = '50';
+  document.getElementById('rowOrder').value = 'asc';
+  applyFilters();
+}
+
+// ── SECTION SWITCH ──────────────────────────────────────
+function showSection(id, btn) {
+  document.querySelectorAll('.section').forEach(s=>s.classList.remove('active'));
+  document.querySelectorAll('nav button').forEach(b=>b.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  btn.classList.add('active');
+  if (id==='visualizations') buildCharts();
+  if (id==='analysis')       buildAnalysis();
+}
+
+// ── CHARTS ──────────────────────────────────────────────
+function buildCharts() {
+  if (charts.bar) return;
+  const SF = "'Special Elite', cursive";
+  const TICK = { color:'#3969b3', font:{family:SF,size:10} };
+  const GRID = { color:'rgba(99,129,64,.12)' };
+  const C = CUSTOMERS;
+
+  const top10 = [...C].sort((a,b)=>b.totalSpend-a.totalSpend).slice(0,10);
+  charts.bar = new Chart(document.getElementById('barChart'), {
+    type:'bar',
+    data:{ labels:top10.map(c=>c.id), datasets:[{
+      label:'Total Spend', data:top10.map(c=>c.totalSpend),
+      backgroundColor:top10.map(c=>c.churn===1?'rgba(57,105,179,.55)':'rgba(235,195,17,.55)'),
+      borderColor:top10.map(c=>c.churn===1?'#3969b3':'#ebc311'),
+      borderWidth:1, borderRadius:1
+    }]},
+    options:{ responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{display:false},
+        tooltip:{ callbacks:{ label:ctx=>`$${ctx.raw.toFixed(2)} · ${top10[ctx.dataIndex].churn===1?'Churned':'Retained'}` }}},
+      scales:{ x:{ticks:{...TICK},grid:{...GRID}}, y:{ticks:{...TICK,callback:v=>`$${v}`},grid:{...GRID}} }
+    }
+  });
+
+  const subTypes = ['Basic','Standard','Premium'];
+  charts.doughnut = new Chart(document.getElementById('doughnutChart'), {
+    type:'doughnut',
+    data:{ labels:['Basic Churned','Standard Churned','Premium Churned'],
+      datasets:[{ data:subTypes.map(s=>C.filter(c=>c.subscription===s&&c.churn===1).length),
+        backgroundColor:['rgba(235,195,17,.75)','rgba(216,170,60,.75)','rgba(57,105,179,.75)'],
+        borderColor:'#14171f', borderWidth:3, hoverOffset:8 }]},
+    options:{ responsive:true, maintainAspectRatio:false, cutout:'62%',
+      plugins:{ legend:{ position:'bottom', labels:{ color:'#3969b3', font:{family:SF,size:10}, padding:12 }}}}
+  });
+
+  const sample = C.length>600 ? C.filter((_,i)=>i%Math.ceil(C.length/600)===0) : C;
+  const rl = linReg(computed.tenures, computed.spends);
+  const tMin=Math.min(...computed.tenures), tMax=Math.max(...computed.tenures);
+  charts.scatter = new Chart(document.getElementById('scatterChart'), {
+    type:'scatter',
+    data:{ datasets:[
+      { label:'Churned',  data:sample.filter(c=>c.churn===1).map(c=>({x:c.tenure,y:c.totalSpend,id:c.id})), backgroundColor:'rgba(57,105,179,.45)', borderColor:'#3969b3', borderWidth:1, pointRadius:3, pointHoverRadius:5 },
+      { label:'Retained', data:sample.filter(c=>c.churn===0).map(c=>({x:c.tenure,y:c.totalSpend,id:c.id})), backgroundColor:'rgba(235,195,17,.45)', borderColor:'#ebc311', borderWidth:1, pointRadius:3, pointHoverRadius:5 },
+      { label:'Trend', data:[{x:tMin,y:rl.slope*tMin+rl.intercept},{x:tMax,y:rl.slope*tMax+rl.intercept}], type:'line', borderColor:'rgba(242,215,83,.4)', borderWidth:2, pointRadius:0, fill:false, tension:0 }
+    ]},
+    options:{ responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{labels:{color:'#3969b3',font:{family:SF,size:10}}},
+        tooltip:{ callbacks:{ label:ctx=>ctx.raw.id?`${ctx.raw.id}: ${ctx.raw.x}mo · $${ctx.raw.y.toFixed(0)}`:'Trend' }}},
+      scales:{
+        x:{ title:{display:true,text:'Tenure (months)',color:'#3969b3',font:{family:SF,size:10}}, ticks:{...TICK}, grid:{...GRID} },
+        y:{ title:{display:true,text:'Total Spend ($)',color:'#3969b3',font:{family:SF,size:10}}, ticks:{...TICK,callback:v=>`$${v}`}, grid:{...GRID} }
+      }
+    }
+  });
+}
+
+// ── ANALYSIS ────────────────────────────────────────────
+function buildAnalysis() {
+  if (analysisBuilt) return;
+  analysisBuilt = true;
+  const { spends, tenures, ages, corrTenure, corrSupport, corrDelay, corrUsage, corrSpend, regTenure, r2Ten } = computed;
+  const SF = "'Special Elite', cursive";
+
+  function statsHTML(label, arr, color) {
+    const mn=mean(arr), sorted=[...arr].sort((a,b)=>a-b), med=sorted[Math.floor(arr.length/2)];
+    return `<div class="chart-title" style="color:${color};margin-bottom:16px;">${label}</div>` +
+      [['Min',Math.min(...arr)],['Max',Math.max(...arr)],['Mean',mn.toFixed(2)],
+       ['Median',med],['Variance',variance(arr).toFixed(2)],['Std Dev',stdDev(arr).toFixed(2)],
+       ['Range',Math.max(...arr)-Math.min(...arr)]]
+      .map(([k,v])=>`<div class="stat-row"><span class="stat-key">${k}</span><span class="stat-val" style="color:${color}">${v}</span></div>`).join('');
+  }
+  document.getElementById('spendStats').innerHTML  = statsHTML('Total Spend ($)', spends, 'var(--accent)');
+  document.getElementById('tenureStats').innerHTML = statsHTML('Tenure (months)', tenures, 'var(--accent2)');
+  document.getElementById('ageStats').innerHTML    = statsHTML('Customer Age', ages, '#7b8ef5');
+
+  const cRows = [['Tenure vs Churn',corrTenure],['Support Calls vs Churn',corrSupport],
+                 ['Pay Delay vs Churn',corrDelay],['Usage Freq vs Churn',corrUsage],['Spend vs Churn',corrSpend]];
+  document.getElementById('corrBars').innerHTML = cRows.map(([l,r])=>`
+    <div class="corr-bar-row">
+      <div class="corr-label"><span>${l}</span><span>r = ${r.toFixed(3)}</span></div>
+      <div class="corr-bar"><div class="corr-fill" style="width:${Math.abs(r)*100}%"></div></div>
+    </div>`).join('');
+
+  new Chart(document.getElementById('heatmapChart'), {
+    type:'bar',
+    data:{ labels:['Tenure','Support Calls','Pay Delay','Usage Freq','Spend'],
+      datasets:[{ label:'|r| with Churn',
+        data:[corrTenure,corrSupport,corrDelay,corrUsage,corrSpend].map(Math.abs),
+        backgroundColor:['rgba(235,195,17,.6)','rgba(57,105,179,.6)','rgba(216,170,60,.6)','rgba(90,111,163,.6)','rgba(242,215,83,.6)'],
+        borderWidth:0, borderRadius:1 }]},
+    options:{ responsive:true, indexAxis:'y',
+      plugins:{legend:{display:false}},
+      scales:{ x:{min:0,max:1,ticks:{color:'#3969b3',font:{family:SF,size:9}},grid:{color:'rgba(99,129,64,.12)'}},
+               y:{ticks:{color:'#3969b3',font:{family:SF,size:9}},grid:{display:false}} }}
+  });
+
+  document.getElementById('regFormula').textContent =
+    `Churn = ${regTenure.slope.toFixed(5)} × Tenure + ${regTenure.intercept.toFixed(4)}`;
+  document.getElementById('r2val').textContent =
+    `R² = ${r2Ten.toFixed(4)}  ·  Explains ${(r2Ten*100).toFixed(2)}% of churn variance via tenure alone`;
+}
+
+function predict() {
+  const t = parseFloat(document.getElementById('predTenure').value);
+  const s = parseFloat(document.getElementById('predCalls').value);
+  const el = document.getElementById('predResult');
+  if (isNaN(t)&&isNaN(s)) { el.textContent='—'; return; }
+  const { regTenure, regSupport, corrTenure, corrSupport, tenures } = computed;
+  let risk;
+  if (!isNaN(t)&&isNaN(s)) {
+    risk = regTenure.slope*t + regTenure.intercept;
+  } else {
+    const rT = regTenure.slope*(isNaN(t)?mean(tenures):t) + regTenure.intercept;
+    const rS = regSupport.slope*s + regSupport.intercept;
+    risk = (rT*Math.abs(corrTenure)+rS*Math.abs(corrSupport))/(Math.abs(corrTenure)+Math.abs(corrSupport));
+  }
+  const pct = Math.max(0,Math.min(1,risk));
+  el.textContent = (pct*100).toFixed(1)+'%';
+  el.style.color = pct>0.5?'var(--fail)':'var(--pass)';
+}
+
+// ── INSIGHTS ────────────────────────────────────────────
+function buildInsights() {
+  const C = CUSTOMERS;
+  const { churnRate, churnedCount, retainedCount, total, corrTenure, corrSupport, regTenure, r2Ten } = computed;
+
+  const safe = (arr,fn) => arr.length ? fn(arr) : 'N/A';
+  const churned  = C.filter(c=>c.churn===1);
+  const retained = C.filter(c=>c.churn===0);
+  const cAvgTen  = safe(churned,  a=>mean(a.map(c=>c.tenure)).toFixed(1));
+  const rAvgTen  = safe(retained, a=>mean(a.map(c=>c.tenure)).toFixed(1));
+  const cAvgCall = safe(churned,  a=>mean(a.map(c=>c.supportCalls)).toFixed(1));
+  const rAvgCall = safe(retained, a=>mean(a.map(c=>c.supportCalls)).toFixed(1));
+  const monthly  = C.filter(c=>c.contract==='Monthly');
+  const annual   = C.filter(c=>c.contract==='Annual');
+  const mRate    = monthly.length ? (monthly.filter(c=>c.churn===1).length/monthly.length*100).toFixed(1) : 'N/A';
+  const aRate    = annual.length  ? (annual.filter(c=>c.churn===1).length/annual.length*100).toFixed(1)   : 'N/A';
+  const hdChurn  = C.filter(c=>c.payDelay>=20&&c.churn===1).length;
+  const cAvgSpend= safe(churned,  a=>mean(a.map(c=>c.totalSpend)).toFixed(2));
+  const rAvgSpend= safe(retained, a=>mean(a.map(c=>c.totalSpend)).toFixed(2));
+
+  const insights = [
+    { tag:'Churn Overview', title:`${churnRate}% of Accounts Slipped Away`,
+      body:`Of <strong>${total.toLocaleString()} customers</strong> observed, <strong>${churnedCount.toLocaleString()} have churned</strong> and <strong>${retainedCount.toLocaleString()} remain</strong>. The data tells a quiet story — customers who faded without notice, no fanfare, no farewell. Early patterns in tenure and engagement signal their departures long before they happen.` },
+    { tag:'Tenure Factor', title:'Short Tenures End in Departure',
+      body:`Churned customers averaged only <strong>${cAvgTen} months</strong> compared to <strong>${rAvgTen} months</strong> for those retained. The correlation of r = <strong>${corrTenure.toFixed(3)}</strong> confirms that customers who stay longer build inertia — the relationship deepens, departure becomes less likely.` },
+    { tag:'Support Distress', title:'High Call Volume Precedes Exit',
+      body:`Churned accounts placed an average of <strong>${cAvgCall} support calls</strong> versus <strong>${rAvgCall}</strong> for retained customers (r = <strong>${corrSupport.toFixed(3)}</strong>). Unresolved frustration compounds silently until the customer stops returning — the clearest behavioral signal of impending churn.` },
+    { tag:'Contract Length', title:`Monthly Plans Churn at ${mRate}% vs Annual at ${aRate}%`,
+      body:`Customers on <strong>monthly contracts churn at ${mRate}%</strong> compared to <strong>${aRate}% for annual plans</strong>. The commitment of a longer-term contract appears to anchor customers, reducing the temptation to leave during periods of dissatisfaction.` },
+    { tag:'Payment Behavior', title:'Late Payments as a Departure Signal',
+      body:`<strong>${hdChurn.toLocaleString()} churned customers</strong> recorded payment delays of 20+ days. Late payment is not merely a billing problem — it is a disengagement signal. By the time the wallet hesitates, the heart has already left.` },
+    { tag:'Spending Paradox', title:'Churned Customers Spent Less on Average',
+      body:`Retained customers averaged <strong>$${rAvgSpend}</strong> in total spend versus <strong>$${cAvgSpend}</strong> for those who churned. Higher-value customers appear more committed — suggesting that spend-tier loyalty incentives could meaningfully shift retention outcomes.` },
+  ];
+
+  document.getElementById('insightGrid').innerHTML = insights.map((ins,i)=>`
+    <div class="insight-card" data-num="${String(i+1).padStart(2,'0')}">
+      <div class="insight-tag">${ins.tag}</div>
+      <div class="insight-title">${ins.title}</div>
+      <p class="insight-body">${ins.body}</p>
+    </div>`).join('');
+}
+
+// ── BOOT ────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', autoFetch);
+</script>
+</body>
+</html>
